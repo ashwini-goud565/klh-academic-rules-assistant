@@ -12,7 +12,7 @@ from groq import Groq
 
 APP_DIR = Path(__file__).parent
 PDF_PATH = APP_DIR / "data" / "KLH_Document.pdf"
-MODEL_NAME = "gemini-2.5-flash"
+MODEL_NAME = "openai/gpt-oss-120b"
 TOP_K = 6
 CHUNK_SIZE = 1200
 CHUNK_OVERLAP = 180
@@ -159,28 +159,38 @@ def get_secret(name, default=None):
         return os.getenv(name, default)
 
 def generate_answer(question, passages):
-    api_key = get_secret("GEMINI_API_KEY")
+    api_key = get_secret("GROQ_API_KEY")
+
     if not api_key:
-        raise RuntimeError("Gemini API key is missing. Add GEMINI_API_KEY in Streamlit App Settings → Secrets.")
-    client = genai.Client(api_key=api_key)
+        raise RuntimeError(
+            "Groq API key is missing. Add GROQ_API_KEY "
+            "in Streamlit App Settings → Secrets."
+        )
+
+    client = Groq(api_key=api_key)
+
     context = "\n\n".join(
         f"[PASSAGE {i}: SECTION={p['section']} | PDF PAGE={p['page']}]\n{p['text']}"
         for i, p in enumerate(passages, start=1)
     )
+
     prompt = f"""
 You are the KLH Y25 B.Tech. Academic Rules Assistant.
-Answer the student's question using ONLY the supplied retrieved passages from the
-official KLH regulations PDF. Do not use outside knowledge. Do not guess or invent
-rules, marks, percentages, exceptions, dates, section names or page numbers.
 
-If the retrieved passages do not support an answer, clearly say:
-"The provided KLH regulations document does not contain enough information to answer this part."
+Answer using ONLY the supplied retrieved passages
+from the official KLH regulations PDF.
 
-For multi-part questions, answer each supported part and explicitly identify any
-part not supported by the passages. Be direct, clear and complete.
-Cite each factual statement in this exact style:
-[Section: exact section label supplied below; PDF page: N]
-Do not cite a page that is not present in the passages.
+Do not use outside knowledge or invent rules.
+
+If the passages do not support an answer, say:
+"The provided KLH regulations document does not contain
+enough information to answer this part."
+
+For multi-part questions, answer each supported part
+and identify unsupported parts.
+
+Cite factual statements in this format:
+[Section: exact section label; PDF page: N]
 
 RETRIEVED PASSAGES:
 {context}
@@ -190,15 +200,21 @@ STUDENT QUESTION:
 
 GROUNDED ANSWER:
 """
-    response = client.models.generate_content(
+
+    response = client.chat.completions.create(
         model=MODEL_NAME,
-        contents=prompt,
-        config={"temperature": 0.1},
+        messages=[
+            {"role": "user", "content": prompt}
+        ],
+        temperature=0.1,
     )
-    answer = (response.text or "").strip()
+
+    answer = response.choices[0].message.content
+
     if not answer:
         raise RuntimeError("The language model returned an empty response.")
-    return answer
+
+    return answer.strip()
 
 def display_po_pso():
     st.header("Y25: B.Tech. – Artificial Intelligence and Data Science")
@@ -221,7 +237,7 @@ with st.sidebar:
     st.markdown("**Knowledge source**")
     st.write("KLH_Document.pdf")
     st.markdown("**RAG pipeline**")
-    st.write("PDF + tables → chunks → TF-IDF index → top passages → Gemini")
+    st.write("PDF + tables → chunks → TF-IDF index → top passages → Groq")
     st.markdown("---")
     st.caption("The chatbot answers academic-rule questions only from the indexed regulations PDF.")
 
@@ -313,14 +329,13 @@ with tab_about:
 3. **Chunking:** Page-aware text chunks are created with overlap; page metadata is retained.
 4. **Indexing:** TF-IDF converts chunks into sparse numerical vectors and creates a searchable index.
 5. **Retrieval:** Cosine similarity selects the six most relevant chunks for each question.
-6. **Generation:** Gemini receives only the retrieved passages and is instructed not to use outside knowledge.
+6. **Generation:** Groq receives only the retrieved passages and is instructed not to use outside knowledge.
 7. **Grounded citations:** The prompt requires section and original PDF page citations.
 8. **Out-of-scope handling:** Low-relevance questions are rejected; unsupported parts must be reported as unavailable.
 
 **Important:** PO1–PO11 and PSO1–PSO3 are displayed in the dedicated outcomes tab from the descriptions supplied for this project. They are not silently added to the official regulations corpus.
     """)
-    st.markdown("**Technology stack:** Python · Streamlit · PDFPlumber · scikit-learn TF-IDF · cosine similarity · Google Gemini API")
+    st.markdown("**Technology stack:** Python · Streamlit · PDFPlumber · scikit-learn TF-IDF · cosine similarity · Groq API")
     st.warning("Always verify generated answers and citations against the official regulations PDF before your hackathon demonstration.")
-
 st.divider()
 st.caption("Academic Rules Assistant | Y25 B.Tech. – Artificial Intelligence and Data Science")
