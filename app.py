@@ -8,7 +8,7 @@ import pdfplumber
 import streamlit as st
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
-from google import genai
+from groq import Groq
 
 APP_DIR = Path(__file__).parent
 PDF_PATH = APP_DIR / "data" / "KLH_Document.pdf"
